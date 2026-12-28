@@ -5,16 +5,16 @@ const crypto = require("crypto");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+
+
+app.get("/", (req, res) => {
+  res.status(200).send("VRU NEXT IN LINE is running!");
+});
 app.use(express.json({
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
 }));
-
-app.get("/", (req, res) => {
-  res.status(200).send("VRU NEXT IN LINE is running!");
-});
-
 app.post("/webhook", (req, res) => {
   const signature = req.headers["x-line-signature"];
   const secret = process.env.LINE_CHANNEL_SECRET;
