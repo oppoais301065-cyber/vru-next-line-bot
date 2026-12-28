@@ -97,5 +97,11 @@ app.post("/webhook", (req, res) => {
 });
 
 app.listen(PORT, () => {
+  console.log("ENV CHECK:", {
+    test: !!process.env.TEST_VARIABLE,
+    secret: !!process.env.LINE_CHANNEL_SECRET,
+    token: !!process.env.LINE_CHANNEL_ACCESS_TOKEN
+  });
+
   console.log("Server is running on port " + PORT);
 });
