@@ -5,62 +5,93 @@ const crypto = require("crypto");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-
-
-app.get("/", (req, res) => {
-  res.status(200).send("VRU NEXT IN LINE is running!");
-});
+// เก็บข้อมูลดิบไว้ตรวจสอบลายเซ็นจาก LINE
 app.use(express.json({
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
 }));
+
+// ตรวจสอบว่าเซิร์ฟเวอร์ออนไลน์
+app.get("/", (req, res) => {
+  res.status(200).send("VRU NEXT IN LINE is running!");
+});
+
+// รับ Webhook จาก LINE
 app.post("/webhook", (req, res) => {
   const signature = req.headers["x-line-signature"];
   const secret = process.env.LINE_CHANNEL_SECRET;
+  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
-  if (!secret || !signature) {
+  // ตรวจสอบสถานะ โดยไม่แสดงค่า Secret หรือ Token
+  console.log("Webhook check:", {
+    hasSignature: !!signature,
+    hasSecret: !!secret,
+    hasToken: !!token,
+    rawBodyLength: req.rawBody?.length
+  });
+
+  if (!secret) {
+    console.log("ERROR: LINE_CHANNEL_SECRET is missing");
+    return res.sendStatus(500);
+  }
+
+  if (!signature || !req.rawBody) {
+    console.log("ERROR: Missing signature or raw body");
     return res.sendStatus(401);
   }
 
+  // ตรวจสอบ Signature
   const hash = crypto
     .createHmac("sha256", secret)
     .update(req.rawBody)
     .digest("base64");
 
-  const a = Buffer.from(hash);
-  const b = Buffer.from(signature);
+  const expected = Buffer.from(hash);
+  const received = Buffer.from(signature);
 
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  if (
+    expected.length !== received.length ||
+    !crypto.timingSafeEqual(expected, received)
+  ) {
+    console.log("ERROR: Signature does not match");
     return res.sendStatus(401);
   }
 
-  const events = req.body.events || [];
-
+  // ตอบ LINE ว่ารับข้อมูลแล้ว
   res.sendStatus(200);
 
+  // ประมวลผลข้อความ
+  const events = req.body.events || [];
+
   events.forEach(async (event) => {
-    if (event.type === "message" &&
-        event.message.type === "text") {
+    try {
+      if (
+        event.type === "message" &&
+        event.message.type === "text"
+      ) {
+        if (!token) {
+          console.log("ERROR: Access token is missing");
+          return;
+        }
 
-      const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-
-      if (!token) return;
-
-      await fetch("https://api.line.me/v2/bot/message/reply", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + token
-        },
-        body: JSON.stringify({
-          replyToken: event.replyToken,
-          messages: [{
-            type: "text",
-            text: "ได้รับข้อความแล้ว 💗\nVRU NEXT IN LINE พร้อมช่วยเธอแล้ว!"
-          }]
-        })
-      });
+        await fetch("https://api.line.me/v2/bot/message/reply", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + token
+          },
+          body: JSON.stringify({
+            replyToken: event.replyToken,
+            messages: [{
+              type: "text",
+              text: "ได้รับข้อความแล้ว 💗\nVRU NEXT IN LINE พร้อมช่วยเธอแล้ว!"
+            }]
+          })
+        });
+      }
+    } catch (error) {
+      console.log("Reply error:", error.message);
     }
   });
 });
