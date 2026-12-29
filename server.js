@@ -61,7 +61,9 @@ ${message}
   "itemName": "",
   "location": "",
   "eventDate": "",
-  "query": "",
+   "query": "",
+  "category": "",
+  "urgency": "",
   "replyText": ""
 }
 
@@ -71,8 +73,8 @@ intent เลือกได้เพียง 5 แบบ:
 3. found = แจ้งพบของ
 4. search_lost = ผู้ใช้ทำของหายและต้องการค้นหาของที่มีคนพบ
 5. search_found = ผู้ใช้ต้องการค้นหาประกาศของหาย
-6. chat = ข้อความทั่วไป
-
+6. school_report = แจ้งปัญหาภายในโรงเรียน
+7. chat = ข้อความทั่วไป
 กติกา:
 - ห้ามแต่งข้อมูลที่ไม่มีในข้อความ
 - ถ้าแจ้งงาน ให้แยกชื่องาน วิชา รายละเอียด และวันกำหนดส่ง
@@ -85,6 +87,10 @@ intent เลือกได้เพียง 5 แบบ:
 - ใช้ภาษาไทยในการตอบ
 - ถ้าข้อมูลไม่ครบ ให้ถามข้อมูลเพิ่มเติม
 - ถ้าเป็นข้อความทั่วไป ให้ตอบอย่างเป็นมิตร
+- ถ้าข้อความมีเจตนาแจ้งปัญหา ร้องเรียน หรือรายงานความเสียหายในโรงเรียน ให้เลือก intent เป็น school_report
+- คำสำคัญ เช่น ห้องน้ำสกปรก น้ำไม่ไหล ไฟเสีย พัดลมเสีย โต๊ะพัง เก้าอี้ชำรุด ขยะล้น ให้พิจารณาเป็น school_report
+- ถ้าเป็น school_report ให้แยก category, detail, location และ urgency
+- urgency เลือกเป็น ปกติ, เร่งด่วน หรือฉุกเฉิน ตามข้อความที่ผู้ใช้ระบุ
 - ห้ามเปลี่ยนข้อความทั่วไปให้กลายเป็นการแจ้งงานหรือของหายโดยไม่มีหลักฐาน
 `;
 
@@ -190,7 +196,26 @@ async function processMessage(event) {
     const message = event.message.text;
     const userId = event.source?.userId || "";
 
-    const ai = await askGemini(message);
+ // ตรวจจับคำสั่งแจ้งปัญหาด้วยคีย์เวิร์ดก่อนเรียก AI
+const schoolKeywords = [
+  "แจ้งปัญหา",
+  "ร้องเรียน",
+];
+
+const isSchoolReport = schoolKeywords.some(keyword =>
+  message.toLowerCase().includes(keyword)
+);
+
+if (isSchoolReport) {
+  await replyLine(
+    token,
+    event.replyToken,
+    "📢 ระบบแจ้งปัญหาภายในโรงเรียนค่ะ 💗\n\nกรุณาระบุรายละเอียดปัญหาและสถานที่ที่พบ เช่น ห้องน้ำอาคาร 2 สกปรก พร้อมแจ้งระดับความเร่งด่วนด้วยนะคะ"
+  );
+  return;
+}
+
+const ai = await askGemini(message);
 
     // 1. แจ้งงาน
     if (ai.intent === "task") {
