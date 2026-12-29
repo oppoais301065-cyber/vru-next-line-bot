@@ -206,6 +206,13 @@ async function processMessage(event) {
   try {
     const message = event.message.text;
     const userId = event.source?.userId || "";
+    // ถ้านักเรียนอยู่ในโหมดแอดมิน ให้หยุดการตอบอัตโนมัติ
+const isHumanMode = await checkHumanMode(userId);
+
+if (isHumanMode) {
+  console.log("Human mode active for:", userId);
+  return;
+}
 
  // ตรวจจับคำสั่งแจ้งปัญหาด้วยคีย์เวิร์ดก่อนเรียก AI
 
