@@ -174,15 +174,16 @@ async function processMessage(event) {
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        secret: sheetSecret,
-        id: "TASK-" + Date.now(),
-        title: ai.title || message,
-        subject: ai.subject || "",
-        detail: ai.detail || "",
-        dueDate: ai.dueDate || "",
-        status: "ยังไม่เสร็จ"
-      })
+     body: JSON.stringify({
+  secret: sheetSecret,
+  id: "TASK-" + Date.now(),
+  title: ai.title || message,
+  subject: ai.subject || "",
+  detail: ai.detail || "",
+  dueDate: ai.dueDate || "",
+  status: "ยังไม่เสร็จ",
+  userId: event.source?.userId || ""
+})
     });
 
     if (!sheetResponse.ok) {
