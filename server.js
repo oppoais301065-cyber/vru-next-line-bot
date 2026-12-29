@@ -165,6 +165,15 @@ async function sendToSheets(data) {
 }
 
 // ตอบข้อความกลับ LINE
+// ตรวจสอบโหมดแอดมิน
+async function checkHumanMode(userId) {
+  const result = await sendToSheets({
+    action: "checkHumanMode",
+    userId: userId
+  });
+
+  return result.humanMode === true;
+}
 async function replyLine(accessToken, replyToken, text) {
   const response = await fetch(
     "https://api.line.me/v2/bot/message/reply",
