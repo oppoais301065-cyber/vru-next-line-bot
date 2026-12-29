@@ -301,7 +301,35 @@ async function processMessage(event) {
       );
       return;
     }
+    // 4. แจ้งปัญหาภายในโรงเรียน
+    if (ai.intent === "school_report") {
+      if (!ai.category || !ai.detail || !ai.location) {
+        await replyLine(
+          token,
+          event.replyToken,
+          "ขอรายละเอียดเพิ่มเติมหน่อยนะคะ 💗 กรุณาระบุประเภทปัญหา รายละเอียด และสถานที่ที่พบปัญหาค่ะ"
+        );
+        return;
+      }
 
+      const result = await sendToSheets({
+        type: "school_report",
+        category: ai.category,
+        detail: ai.detail,
+        location: ai.location,
+        urgency: ai.urgency || "ปกติ",
+        userId: event.source.userId || ""
+      });
+
+      await replyLine(
+        token,
+        event.replyToken,
+        result.success
+          ? "รับแจ้งปัญหาภายในโรงเรียนเรียบร้อยแล้วค่ะ 💗\nขอบคุณที่ช่วยแจ้งให้โรงเรียนทราบนะคะ"
+          : "ขออภัยค่ะ ยังไม่สามารถบันทึกข้อมูลได้"
+      );
+      return;
+    }
     // 4. ข้อความทั่วไป
     await replyLine(
       token,
