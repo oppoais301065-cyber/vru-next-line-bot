@@ -49,31 +49,44 @@ async function askGemini(message) {
 อ่านข้อความจากนักเรียน:
 ${message}
 
-จงวิเคราะห์ว่าเป็นการแจ้งงานหรือข้อความพูดคุยทั่วไป
+วิเคราะห์เจตนาของข้อความ และตอบเป็น JSON เท่านั้น
 
-ตอบเป็น JSON เท่านั้น ตามรูปแบบนี้:
+รูปแบบ JSON:
 
 {
-  "isTask": true,
-  "title": "ชื่องาน",
-  "subject": "วิชา",
-  "detail": "รายละเอียด",
-  "dueDate": "YYYY-MM-DD",
-  "replyText": "ข้อความตอบกลับ"
+  "intent": "task",
+  "title": "",
+  "subject": "",
+  "detail": "",
+  "dueDate": "",
+  "itemName": "",
+  "location": "",
+  "eventDate": "",
+  "query": "",
+  "replyText": ""
 }
 
+intent เลือกได้เพียง 5 แบบ:
+1. task = แจ้งการบ้านหรืองาน
+2. lost = แจ้งของหาย
+3. found = แจ้งพบของ
+4. search_lost = ผู้ใช้ทำของหายและต้องการค้นหาของที่มีคนพบ
+5. search_found = ผู้ใช้ต้องการค้นหาประกาศของหาย
+6. chat = ข้อความทั่วไป
+
 กติกา:
-1. ถ้าเป็นการแจ้งงานหรือการบ้าน ให้ isTask เป็น true
-2. ถ้าเป็นข้อความทั่วไป ให้ isTask เป็น false
-3. ห้ามแต่งข้อมูลที่ไม่มีในข้อความ
-4. ถ้าไม่ทราบวิชา ให้ใส่ค่าว่าง
-5. ถ้าไม่มีกำหนดส่ง ให้ dueDate เป็นค่าว่าง
-6. คำว่า พรุ่งนี้ มะรืนนี้ หรือวันศุกร์
-   ให้คำนวณจากวันที่ปัจจุบันตามเวลาไทย
-7. dueDate ต้องเป็น YYYY-MM-DD
-8. ใช้ภาษาไทยในการตอบกลับ
-9. ถ้าเป็นงาน ให้ replyText สรุปข้อมูลงาน
-10. ถ้าข้อมูลไม่ชัดเจน ให้แจ้งผู้ใช้ถามเพิ่มเติม
+- ห้ามแต่งข้อมูลที่ไม่มีในข้อความ
+- ถ้าแจ้งงาน ให้แยกชื่องาน วิชา รายละเอียด และวันกำหนดส่ง
+- ถ้าแจ้งของหาย ให้ระบุชื่อสิ่งของ รายละเอียด สถานที่ และวันที่หาย
+- ถ้าแจ้งพบของ ให้ระบุชื่อสิ่งของ รายละเอียด สถานที่ และวันที่พบ
+- ถ้าค้นหาของ ให้ใส่คำค้นใน query
+- คำว่า พรุ่งนี้ มะรืนนี้ หรือวันศุกร์ ให้คำนวณวันที่จากวันนี้
+- วันที่ทั้งหมดใช้รูปแบบ YYYY-MM-DD
+- ถ้าไม่ทราบวันที่ ให้ใส่ค่าว่าง
+- ใช้ภาษาไทยในการตอบ
+- ถ้าข้อมูลไม่ครบ ให้ถามข้อมูลเพิ่มเติม
+- ถ้าเป็นข้อความทั่วไป ให้ตอบอย่างเป็นมิตร
+- ห้ามเปลี่ยนข้อความทั่วไปให้กลายเป็นการแจ้งงานหรือของหายโดยไม่มีหลักฐาน
 `;
 
   const response = await fetch(
@@ -114,6 +127,36 @@ ${message}
   return JSON.parse(answer);
 }
 
+// ส่งข้อมูลไป Google Sheets
+async function sendToSheets(data) {
+  const sheetUrl = process.env.GOOGLE_SHEETS_URL;
+  const sheetSecret = process.env.GOOGLE_SHEETS_SECRET;
+
+  if (!sheetUrl || !sheetSecret) {
+    throw new Error("Google Sheets settings missing");
+  }
+
+  const response = await fetch(sheetUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      ...data,
+      secret: sheetSecret
+    })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || result.success !== true) {
+    console.log("Sheets error:", JSON.stringify(result));
+    throw new Error("Google Sheets request failed");
+  }
+
+  return result;
+}
+
 // ตอบข้อความกลับ LINE
 async function replyLine(accessToken, replyToken, text) {
   const response = await fetch(
@@ -146,68 +189,126 @@ async function processMessage(event) {
 
   try {
     const message = event.message.text;
+    const userId = event.source?.userId || "";
 
-    // ให้ AI วิเคราะห์ข้อความ
     const ai = await askGemini(message);
 
-    // ถ้าไม่ใช่งาน ไม่ต้องบันทึกลงชีต
-    if (!ai.isTask) {
+    // 1. แจ้งงาน
+    if (ai.intent === "task") {
+      await sendToSheets({
+        type: "task",
+        id: "TASK-" + Date.now(),
+        title: ai.title || message,
+        subject: ai.subject || "",
+        detail: ai.detail || "",
+        dueDate: ai.dueDate || "",
+        userId
+      });
+
       await replyLine(
         token,
         event.replyToken,
-        ai.replyText || "สวัสดีค่ะ 💗 VRU NEXT IN LINE พร้อมช่วยนะคะ"
+        ai.replyText ||
+        `บันทึกงานเรียบร้อยค่ะ 💗
+งาน: ${ai.title || "-"}
+วิชา: ${ai.subject || "-"}
+กำหนดส่ง: ${ai.dueDate || "ไม่ระบุ"}`
       );
       return;
     }
 
-    // ตรวจสอบการเชื่อมต่อ Google Sheets
-    const sheetUrl = process.env.GOOGLE_SHEETS_URL;
-    const sheetSecret = process.env.GOOGLE_SHEETS_SECRET;
+    // 2. แจ้งของหาย
+    if (ai.intent === "lost" || ai.intent === "found") {
+      if (!ai.itemName || !ai.location) {
+        await replyLine(
+          token,
+          event.replyToken,
+          "ขอรายละเอียดชื่อสิ่งของและสถานที่เพิ่มเติมหน่อยนะคะ 💗"
+        );
+        return;
+      }
 
-    if (!sheetUrl || !sheetSecret) {
-      throw new Error("Google Sheets settings missing");
+      await sendToSheets({
+        type: ai.intent,
+        id: "LF-" + Date.now(),
+        itemName: ai.itemName,
+        detail: ai.detail || "",
+        location: ai.location,
+        eventDate: ai.eventDate || "",
+        userId
+      });
+
+      const label = ai.intent === "lost"
+        ? "แจ้งของหาย"
+        : "แจ้งพบของ";
+
+      await replyLine(
+        token,
+        event.replyToken,
+        ai.replyText ||
+        `บันทึก${label}เรียบร้อยค่ะ 💗
+สิ่งของ: ${ai.itemName}
+สถานที่: ${ai.location}
+วันที่: ${ai.eventDate || "ไม่ระบุ"}`
+      );
+      return;
     }
 
-    // บันทึกข้อมูลลง Google Sheets
-    const sheetResponse = await fetch(sheetUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-     body: JSON.stringify({
-  secret: sheetSecret,
-  id: "TASK-" + Date.now(),
-  title: ai.title || message,
-  subject: ai.subject || "",
-  detail: ai.detail || "",
-  dueDate: ai.dueDate || "",
-  status: "ยังไม่เสร็จ",
-  userId: event.source?.userId || ""
-})
-    });
+    // 3. ค้นหาของหายและของที่พบ
+    if (
+      ai.intent === "search_lost" ||
+      ai.intent === "search_found"
+    ) {
+      if (!ai.query) {
+        await replyLine(
+          token,
+          event.replyToken,
+          "ช่วยบอกชื่อสิ่งของที่ต้องการค้นหาเพิ่มเติมหน่อยนะคะ 💗"
+        );
+        return;
+      }
 
-    if (!sheetResponse.ok) {
-      throw new Error("Google Sheets request failed");
+      const result = await sendToSheets({
+        action: "searchLostFound",
+        searchType: ai.intent === "search_lost"
+          ? "lost"
+          : "found",
+        query: ai.query
+      });
+
+      const matches = result.matches || [];
+
+      if (matches.length === 0) {
+        await replyLine(
+          token,
+          event.replyToken,
+          "ตอนนี้ยังไม่พบรายการที่ตรงกันค่ะ 💗\nลองค้นหาอีกครั้งภายหลังได้นะคะ"
+        );
+        return;
+      }
+
+      const list = matches.map((item, index) =>
+        `${index + 1}. ${item.itemName}
+รายละเอียด: ${item.detail || "-"}
+สถานที่: ${item.location || "-"}
+วันที่: ${item.date || "-"}
+สถานะ: ${item.status || "-"}`
+      ).join("\n\n");
+
+      await replyLine(
+        token,
+        event.replyToken,
+        `🔎 พบรายการที่อาจตรงกันค่ะ\n\n${list}\n\nหากเป็นของของคุณ กรุณาติดต่อผู้ดูแลโรงเรียนเพื่อตรวจสอบและรับคืนค่ะ`
+      );
+      return;
     }
 
-    const sheetResult = await sheetResponse.json();
-
-    if (sheetResult.success !== true) {
-      throw new Error("Google Sheets did not save the task");
-    }
-
-    console.log("Task saved:", ai.title);
-
-    // ตอบสรุปกลับ LINE
+    // 4. ข้อความทั่วไป
     await replyLine(
       token,
       event.replyToken,
       ai.replyText ||
-      `บันทึกงานเรียบร้อยค่ะ 💗
-ชื่องาน: ${ai.title || "-"}
-วิชา: ${ai.subject || "-"}
-รายละเอียด: ${ai.detail || "-"}
-กำหนดส่ง: ${ai.dueDate || "ไม่ระบุ"}`
+      "สวัสดีค่ะ 💗 VRU NEXT IN LINE พร้อมช่วยเหลือนะคะ"
     );
 
   } catch (error) {
