@@ -4,8 +4,7 @@ const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const GEMINI_MODEL = "gemini-2.5-flash";
-
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 app.use(express.json({
   verify: (req, res, buf) => {
     req.rawBody = buf;
