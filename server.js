@@ -5,6 +5,8 @@ const crypto = require("crypto");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
+// จดจำขั้นตอนการแจ้งปัญหาของนักเรียน
+const schoolReportSessions = new Map();
 app.use(express.json({
   verify: (req, res, buf) => {
     req.rawBody = buf;
@@ -197,20 +199,94 @@ async function processMessage(event) {
     const userId = event.source?.userId || "";
 
  // ตรวจจับคำสั่งแจ้งปัญหาด้วยคีย์เวิร์ดก่อนเรียก AI
-const schoolKeywords = [
-  "แจ้งปัญหา",
-  "ร้องเรียน",
-];
+
+
+// ระบบแจ้งปัญหาโรงเรียนแบบไม่ใช้ AI
+let schoolSession = schoolReportSessions.get(userId);
+
+if (schoolSession) {
+
+  if (schoolSession.step === "category") {
+    schoolSession.category = message;
+    schoolSession.step = "detail";
+    schoolReportSessions.set(userId, schoolSession);
+
+    await replyLine(
+      token,
+      event.replyToken,
+      "📝 กรุณาอธิบายรายละเอียดของปัญหาที่พบค่ะ"
+    );
+    return;
+  }
+
+  if (schoolSession.step === "detail") {
+    schoolSession.detail = message;
+    schoolSession.step = "location";
+    schoolReportSessions.set(userId, schoolSession);
+
+    await replyLine(
+      token,
+      event.replyToken,
+      "📍 พบปัญหาที่บริเวณไหน อาคารหรือห้องอะไรคะ?"
+    );
+    return;
+  }
+
+  if (schoolSession.step === "location") {
+    schoolSession.location = message;
+    schoolSession.step = "urgency";
+    schoolReportSessions.set(userId, schoolSession);
+
+    await replyLine(
+      token,
+      event.replyToken,
+      "⏰ ปัญหานี้มีความเร่งด่วนระดับไหนคะ? พิมพ์ ปกติ, เร่งด่วน หรือฉุกเฉิน"
+    );
+    return;
+  }
+
+  if (schoolSession.step === "urgency") {
+    schoolSession.urgency = message;
+
+    const result = await sendToSheets({
+      type: "school_report",
+      id: "SR-" + Date.now(),
+      category: schoolSession.category,
+      detail: schoolSession.detail,
+      location: schoolSession.location,
+      urgency: message,
+      userId
+    });
+
+    schoolReportSessions.delete(userId);
+
+    await replyLine(
+      token,
+      event.replyToken,
+      result.success
+        ? "✅ รับแจ้งปัญหาเรียบร้อยแล้วค่ะ 💗\nขอบคุณที่ช่วยแจ้งให้โรงเรียนทราบนะคะ"
+        : "ขออภัยค่ะ ไม่สามารถบันทึกข้อมูลได้ กรุณาลองใหม่อีกครั้งค่ะ"
+    );
+    return;
+  }
+}
+
+// ตรวจจับคำสั่งเริ่มแจ้งปัญหา
+const schoolKeywords = ["แจ้งปัญหา", "ร้องเรียน"];
 
 const isSchoolReport = schoolKeywords.some(keyword =>
-  message.toLowerCase().includes(keyword)
+  message.includes(keyword)
 );
 
 if (isSchoolReport) {
+  schoolReportSessions.set(userId, {
+    step: "category"
+  });
+
   await replyLine(
     token,
     event.replyToken,
-    "📢 ระบบแจ้งปัญหาภายในโรงเรียนค่ะ 💗\n\nกรุณาระบุรายละเอียดปัญหาและสถานที่ที่พบ เช่น ห้องน้ำอาคาร 2 สกปรก พร้อมแจ้งระดับความเร่งด่วนด้วยนะคะ"
+    "📢 ระบบแจ้งปัญหาภายในโรงเรียนค่ะ 💗\n\nกรุณาระบุประเภทปัญหาที่พบ เช่น ห้องน้ำ น้ำประปา ไฟฟ้า หรืออุปกรณ์ชำรุด"
   );
   return;
 }
